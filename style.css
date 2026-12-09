@@ -105,6 +105,8 @@ audio { width: 100%; margin-top: 12px; }
 h3 { font-size: .95rem; margin: 12px 0 6px; }
 
 .ans p { margin: 0 0 10px; }
+.ans .lbl { display: block; font-size: .85rem; font-weight: 700; color: var(--sub); margin-top: 12px; }
+.ans textarea { margin-top: 4px; line-height: 1.55; }
 .ans .ko { color: var(--sub); font-size: .9rem; }
 .hist { font-size: .85rem; color: var(--sub); margin: 0; padding-left: 18px; }
 .seg { display: inline-flex; background: var(--bg); border-radius: 10px; padding: 3px; }

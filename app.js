@@ -10,10 +10,13 @@
 
   // ---------- 저장 ----------
   function load() {
-    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.att) return s; } catch (e) {}
-    return { att: {}, set: {} };
+    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.att) { s.edit = s.edit || {}; return s; } } catch (e) {}
+    return { att: {}, set: {}, edit: {} };
   }
   let store = load();
+  // 직접 수정한 답안이 있으면 그것을, 없으면 원래 답안을 쓴다.
+  const ansOf = q => (store.edit[q.id] ? store.edit[q.id].a : q.a);
+  const koOf = q => (store.edit[q.id] ? store.edit[q.id].aKo : q.aKo);
   function save() { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch (e) {} }
   const setting = (k, d) => (k in store.set ? store.set[k] : d);
   function setSetting(k, v) { store.set[k] = v; save(); }
@@ -293,7 +296,7 @@
     const showA = !!opt.showA, showKo = setting('showKo', false);
     let cmp = null;
     if (opt.result !== undefined) {
-      cmp = compare(q.a, opt.result);
+      cmp = compare(ansOf(q), opt.result);
       if (opt.save && opt.result) {
         const list = store.att[q.id] = store.att[q.id] || [];
         list.push({ t: Date.now(), pct: cmp.pct, sec: Math.round(opt.sec), w: cmp.spokenCount });
@@ -302,7 +305,7 @@
       }
     }
     const hist = (store.att[q.id] || []).slice(-5).reverse();
-    const ansParas = paras(q.a), koParas = paras(q.aKo);
+    const ansParas = paras(ansOf(q)), koParas = paras(koOf(q)), edited = !!store.edit[q.id];
 
     let html = `<div class="wrap">
       <div class="bar">
@@ -351,14 +354,32 @@
       </div>`;
     }
 
-    html += `<div class="card ans">
+    if (opt.editing) {
+      html += `<div class="card ans" id="ansCard">
+        <h3 style="margin-top:0">답안 수정</h3>
+        <p class="legend">문단은 빈 줄로 나눕니다. 영어와 해석의 문단 수를 맞추면 해석이 문단마다 짝지어 나옵니다.</p>
+        <label class="lbl" for="editA">영어 답안</label>
+        <textarea id="editA" rows="14">${esc(ansOf(q))}</textarea>
+        <label class="lbl" for="editKo">해석</label>
+        <textarea id="editKo" rows="10">${esc(koOf(q))}</textarea>
+        <div class="row" style="margin-top:10px">
+          ${edited ? '<button class="btn ghost" id="resetA">원래 답안으로</button>' : ''}
+          <span class="spacer"></span>
+          <button class="btn" id="cancelA">취소</button>
+          <button class="btn primary" id="saveA">저장</button>
+        </div>
+      </div>`;
+    } else {
+      html += `<div class="card ans" id="ansCard">
         <div class="row">
           <button class="btn" id="toggleA">${showA ? '답안 가리기' : '답안 보기'}</button>
           ${showA ? `<button class="btn" id="toggleKo">${showKo ? '해석 가리기' : '해석 보기'}</button>
-          <span class="spacer"></span><button class="btn" id="playA">▶ 답안 듣기</button>` : ''}
+          <span class="spacer"></span><button class="btn" id="editBtn">수정</button><button class="btn" id="playA">▶ 답안 듣기</button>` : ''}
         </div>
+        ${showA && edited ? '<p class="legend" style="margin:10px 0 0">직접 수정한 답안입니다.</p>' : ''}
         ${showA ? `<div style="margin-top:12px">${ansParas.map((p, k) => `<p>${esc(p)}</p>${showKo && koParas[k] ? `<p class="ko">${esc(koParas[k])}</p>` : ''}`).join('')}</div>` : ''}
       </div>`;
+    }
 
     if (hist.length) {
       html += `<div class="card"><h3 style="margin-top:0">최근 연습</h3><ul class="hist">${hist.map(h => {
@@ -390,11 +411,29 @@
       const txt = document.getElementById('edit').value.trim();
       renderPractice(q, { result: txt, sec: opt.sec || 0, save: !cmp && !!txt, showA });
     };
-    document.getElementById('toggleA').onclick = () => renderPractice(q, Object.assign({}, opt, { save: false, showA: !showA }));
-    const tk = document.getElementById('toggleKo');
-    if (tk) tk.onclick = () => { setSetting('showKo', !showKo); renderPractice(q, Object.assign({}, opt, { save: false })); };
-    const pa = document.getElementById('playA');
-    if (pa) pa.onclick = e => speak(q.a, e.currentTarget);
+    const reopen = extra => {
+      renderPractice(q, Object.assign({}, opt, { save: false }, extra));
+      const c = document.getElementById('ansCard'); if (c) c.scrollIntoView({ block: 'start' });
+    };
+    const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+    on('toggleA', () => renderPractice(q, Object.assign({}, opt, { save: false, showA: !showA })));
+    on('toggleKo', () => { setSetting('showKo', !showKo); renderPractice(q, Object.assign({}, opt, { save: false })); });
+    on('playA', e => speak(ansOf(q), e.currentTarget));
+    on('editBtn', () => { stopSpeak(); reopen({ editing: true, showA: true }); });
+    on('cancelA', () => reopen({ editing: false, showA: true }));
+    on('saveA', () => {
+      const a = document.getElementById('editA').value.trim(), ko = document.getElementById('editKo').value.trim();
+      if (!a) { toast('영어 답안이 비어 있습니다.'); return; }
+      if (a === q.a.trim() && ko === q.aKo.trim()) delete store.edit[q.id];
+      else store.edit[q.id] = { a, aKo: ko, t: Date.now() };
+      save(); toast('저장했습니다. 이 기기에만 저장됩니다.');
+      reopen({ editing: false, showA: true });
+    });
+    on('resetA', () => {
+      if (!confirm('원래 답안으로 되돌릴까요? 직접 수정한 내용은 지워집니다.')) return;
+      delete store.edit[q.id]; save(); toast('원래 답안으로 되돌렸습니다.');
+      reopen({ editing: false, showA: true });
+    });
     if (opt.speaking) { paintTimer(); paintLive(); }
   }
 
