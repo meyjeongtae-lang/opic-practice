@@ -219,31 +219,38 @@
   function route() {
     if (R.on) { R.on = false; try { R.rec && R.rec.abort(); } catch (e) {} clearInterval(R.tick); if (R.media && R.media.state !== 'inactive') try { R.media.stop(); } catch (e) {} R.finished = true; }
     stopSpeak();
-    const m = location.hash.match(/^#\/q\/(\w+)/);
-    const q = m && QS.find(x => x.id === m[1]);
-    if (q) renderPractice(q, {}); else renderHome();
+    const m = location.hash.match(/^#\/(q|set)\/([\w-]+)/);
+    const q = m && m[1] === 'q' && QS.find(x => x.id === m[2]);
+    const set = m && m[1] === 'set' && SETS.find(s => s.id === m[2]);
+    if (q) renderPractice(q, {});
+    else if (set) renderSet(set);
+    else renderHome();
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
 
+  const SETS = window.OPIC_SETS;
+  const setQs = setId => QS.filter(x => x.set === setId);
   function bestOf(id) {
     const a = store.att[id] || [];
     return a.length ? Math.max(...a.map(x => x.pct)) : null;
   }
 
+  // 첫 화면: 질문 세트 고르기 (최신 세트가 위)
   function renderHome() {
-    let html = `<div class="wrap"><div class="top"><h1>OPIc 연습</h1><p>난이도 5 · IH 목표 · 문제를 눌러 말하기 연습을 시작하세요.</p></div>`;
-    let lastGroup = '';
-    QS.forEach(q => {
-      if (q.group !== lastGroup) { html += `<div class="grp">${esc(q.group)}</div>`; lastGroup = q.group; }
-      const n = (store.att[q.id] || []).length, b = bestOf(q.id);
-      html += `<button class="item" data-go="${q.id}"><span class="num">${q.num}</span>
-        <span class="t"><span class="k">${esc(q.kind)}</span><span class="s">${esc(q.qKo)}</span></span>
-        <span class="score">${b === null ? '아직 안 함' : `<b>${b}%</b>${n}회`}</span></button>`;
+    let html = `<div class="wrap"><div class="top"><h1>OPIc 연습</h1><p>난이도 5 · IH 목표 · 연습할 질문 세트를 고르세요.</p></div>`;
+    SETS.slice().reverse().forEach((s, k) => {
+      const qs = setQs(s.id);
+      const done = qs.filter(q => (store.att[q.id] || []).length).length;
+      const bests = qs.map(q => bestOf(q.id)).filter(b => b !== null);
+      const avg = bests.length ? Math.round(bests.reduce((x, y) => x + y, 0) / bests.length) : null;
+      html += `<button class="item" data-set="${s.id}"><span class="num">${SETS.length - k}</span>
+        <span class="t"><span class="k">${esc(s.title)}${s.date ? ' · ' + esc(s.date) : ''}${k === 0 ? ' · 최신' : ''}</span><span class="s">${esc(s.sub || '')}</span></span>
+        <span class="score">${avg === null ? `${qs.length}문항` : `<b>${avg}%</b>${done}/${qs.length} 연습`}</span></button>`;
     });
     html += `<div class="note">
       <b>사용법</b><br>
-      ① 질문 듣기 → ② 말하기 시작을 누르고 2분 가까이 답하기 → ③ 멈추면 외운 답안과 비교해 빠뜨린 부분이 빨간색으로 표시됩니다.<br>
+      세트를 고른 뒤 문제를 누르고 ① 질문 듣기 → ② 말하기 시작을 누르고 2분 가까이 답하기 → ③ 멈추면 외운 답안과 비교해 빠뜨린 부분이 빨간색으로 표시됩니다.<br>
       받아쓰기는 발음에 따라 틀리게 적힐 수 있으니, 점수는 참고용으로 보고 녹음을 같이 들어 보세요.
       ${SR ? '' : '<br><b>이 브라우저는 받아쓰기를 지원하지 않습니다.</b> 크롬(안드로이드·PC)이나 아이폰 사파리에서 열어 주세요.'}
     </div>
@@ -256,15 +263,34 @@
       ${isAndroid ? '<div style="margin-top:6px">안드로이드에서는 녹음과 받아쓰기를 같이 켜면 받아쓰기가 안 될 수 있어 녹음이 기본으로 꺼져 있습니다.</div>' : ''}
     </div></div>`;
     app.innerHTML = html;
-    app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = '#/q/' + b.dataset.go; });
+    app.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { location.hash = '#/set/' + b.dataset.set; });
     app.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => { setSetting('record', b.dataset.rec === '1'); renderHome(); });
     app.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => { setSetting('rate', Number(b.dataset.rate)); renderHome(); });
   }
 
+  // 세트 안의 문제 목록
+  function renderSet(s) {
+    let html = `<div class="wrap">
+      <div class="bar"><button class="btn ghost" data-home>← 세트 목록</button></div>
+      <div class="top"><h1>${esc(s.title)}</h1><p>${esc(s.sub || '')}</p></div>`;
+    let lastGroup = '';
+    setQs(s.id).forEach(q => {
+      if (q.group !== lastGroup) { html += `<div class="grp">${esc(q.group)}</div>`; lastGroup = q.group; }
+      const n = (store.att[q.id] || []).length, b = bestOf(q.id);
+      html += `<button class="item" data-go="${q.id}"><span class="num">${q.num}</span>
+        <span class="t"><span class="k">${esc(q.kind)}</span><span class="s">${esc(q.qKo)}</span></span>
+        <span class="score">${b === null ? '아직 안 함' : `<b>${b}%</b>${n}회`}</span></button>`;
+    });
+    html += `</div>`;
+    app.innerHTML = html;
+    app.querySelector('[data-home]').onclick = () => { location.hash = '#/'; };
+    app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = '#/q/' + b.dataset.go; });
+  }
+
   // opt: {speaking} | {result, sec, save} | {}
   function renderPractice(q, opt) {
-    const i = QS.indexOf(q), prev = QS[i - 1], next = QS[i + 1];
-    const showQ = setting('showQ', false), showA = !!opt.showA, showKo = setting('showKo', false);
+    const list = setQs(q.set), i = list.indexOf(q), prev = list[i - 1], next = list[i + 1];
+    const showA = !!opt.showA, showKo = setting('showKo', false);
     let cmp = null;
     if (opt.result !== undefined) {
       cmp = compare(q.a, opt.result);
@@ -281,7 +307,7 @@
     let html = `<div class="wrap">
       <div class="bar">
         <button class="btn ghost" data-nav="home">← 목록</button>
-        <span class="pos">${q.num}번 <small style="color:var(--sub);font-weight:500">/ ${QS.length}</small></span>
+        <span class="pos">${q.num}번 <small style="color:var(--sub);font-weight:500">/ ${list.length}</small></span>
         <button class="btn ghost" data-nav="prev" ${prev ? '' : 'disabled'}>이전</button>
         <button class="btn ghost" data-nav="next" ${next ? '' : 'disabled'}>다음</button>
       </div>
@@ -290,10 +316,9 @@
         <div class="tags"><span class="tag">${esc(q.group)}</span><span class="tag">${esc(q.kind)}</span></div>
         <div class="row">
           <button class="btn primary" id="playQ">▶ 질문 듣기</button>
-          <button class="btn" id="toggleQ">${showQ ? '질문 가리기' : '질문 글 보기'}</button>
         </div>
-        <p class="qen ${showQ ? '' : 'hidden-q'}">${esc(q.q)}</p>
-        <p class="qko ${showQ ? '' : 'hidden-q'}">${esc(q.qKo)}</p>
+        <p class="qen">${esc(q.q)}</p>
+        <p class="qko">${esc(q.qKo)}</p>
         <p class="tip">${esc(q.tip)}</p>
       </div>
 
@@ -347,10 +372,9 @@
     // 이벤트
     app.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
       const n = b.dataset.nav;
-      location.hash = n === 'home' ? '#/' : '#/q/' + (n === 'prev' ? prev : next).id;
+      location.hash = n === 'home' ? '#/set/' + q.set : '#/q/' + (n === 'prev' ? prev : next).id;
     });
     document.getElementById('playQ').onclick = e => speak(q.q, e.currentTarget);
-    document.getElementById('toggleQ').onclick = () => { setSetting('showQ', !showQ); renderPractice(q, Object.assign({}, opt, { save: false })); };
     document.getElementById('mic').onclick = () => {
       if (R.on) stopSpeaking();
       else if (!SR) toast('이 브라우저는 받아쓰기를 지원하지 않습니다. 아래 칸에 직접 입력해 비교할 수 있습니다.');
